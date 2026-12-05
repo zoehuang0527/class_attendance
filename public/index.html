@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f9fc">
+  <meta name="description" content="班級名單、每日點名與出席概況">
+  <title>班級出缺席系統</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar" aria-label="班級工作區">
+      <div class="brand">
+        <span class="brand-icon" data-icon="book"></span>
+        <div><strong>班級點名簿</strong><small>班級出缺席系統</small></div>
+      </div>
+      <div class="navigation">
+        <nav aria-label="主選單">
+          <button class="nav-button active" id="daily-nav" aria-current="page"><span data-icon="grid"></span>今日點名</button>
+          <button class="nav-button" id="roster-nav"><span data-icon="users"></span>學生名單</button>
+        </nav>
+      </div>
+      <div class="workspace">
+        <span class="workspace-icon" data-icon="school"></span>
+        <span><strong>我的班級</strong></span>
+        <button id="sign-out" class="icon-button" aria-label="登出" title="登出" hidden><span data-icon="logout"></span></button>
+      </div>
+    </aside>
+
+    <div class="main-area">
+      <header class="topbar">
+        <div class="breadcrumb"><span>班級管理</span><span data-icon="chevron-right"></span><strong id="page-crumb">今日點名</strong></div>
+        <span class="mode-chip" id="storage-mode">載入中</span>
+      </header>
+
+      <main class="content" id="dashboard" hidden>
+        <section class="hero" aria-labelledby="page-title">
+          <div class="hero-content">
+            <time id="hero-date" class="hero-date"></time>
+            <h1 id="page-title">今日點名</h1>
+            <p id="hero-description">載入班級名單中…</p>
+          </div>
+          <div class="progress" id="progress">
+            <div class="progress-inner">
+              <strong id="progress-value">—</strong>
+              <span id="progress-label">點名完成率</span>
+            </div>
+          </div>
+        </section>
+
+        <div class="date-toolbar">
+          <label class="date-field"><span>查詢日期</span><input id="attendance-date" type="date" min="0001-01-01" required></label>
+          <button class="button secondary" id="return-today" hidden>回到今天</button>
+        </div>
+
+        <section class="overview" aria-labelledby="overview-title">
+          <h2 id="overview-title">出席概況</h2>
+          <div class="stats" id="stats"></div>
+        </section>
+
+        <section class="roster" aria-labelledby="roster-title">
+          <div class="roster-heading">
+            <div class="roster-title"><h2 id="roster-title">學生點名</h2><span id="class-size" class="count-chip"></span></div>
+            <div class="roster-actions" id="roster-actions">
+              <button class="button secondary" id="mark-all-present" disabled><span data-icon="present"></span><span id="mark-all-label">一鍵出席</span></button>
+              <button class="button primary" id="open-add"><span data-icon="plus"></span>新增學生</button>
+            </div>
+          </div>
+          <div class="roster-panel">
+            <div class="toolbar">
+              <div class="filters" id="filters" aria-label="依出席狀態篩選"></div>
+              <label class="search"><span data-icon="search"></span><input id="search" type="search" placeholder="搜尋姓名或座號" aria-label="搜尋姓名或座號"></label>
+            </div>
+            <div class="table-scroll">
+              <table>
+                <thead><tr><th scope="col">座號</th><th scope="col">學生姓名</th><th scope="col">出席狀態</th><th scope="col">假別</th></tr></thead>
+                <tbody id="student-rows"></tbody>
+              </table>
+            </div>
+            <p class="empty" id="empty" hidden></p>
+            <div class="table-footer"><span id="visible-count"></span><span id="save-hint"><span data-icon="cloud"></span><span id="save-label"></span></span></div>
+          </div>
+        </section>
+      </main>
+
+      <main id="login" class="content login-content" hidden>
+        <form id="login-form" class="login-card">
+          <span class="brand-icon" data-icon="lock"></span>
+          <h1>教師登入</h1>
+          <p>登入以查看班級名單與點名紀錄。</p>
+          <label>電子郵件<input type="email" name="email" autocomplete="username" required></label>
+          <label>密碼<input type="password" name="password" autocomplete="current-password" required></label>
+          <p id="login-error" class="form-error" role="alert" hidden></p>
+          <button type="submit" class="button primary">登入</button>
+        </form>
+      </main>
+      <main id="startup-error" class="content login-content" hidden>
+        <section class="login-card" role="alert">
+          <h1>系統無法啟動</h1>
+          <p>請確認 Firebase 設定、網路連線和瀏覽器儲存權限，再重新整理。</p>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <dialog id="student-dialog" aria-labelledby="dialog-title">
+    <div class="dialog-header"><h2 id="dialog-title">學生名單</h2><button id="close-dialog" class="icon-button" aria-label="關閉"><span data-icon="x"></span></button></div>
+    <form id="student-form">
+      <div class="form-fields">
+        <label>座號<input name="seat" type="number" min="1" max="999" required></label>
+        <label>學生姓名<input name="name" type="text" maxlength="40" required placeholder="請輸入姓名"></label>
+      </div>
+      <p id="student-error" class="form-error" role="alert" hidden></p>
+      <div class="form-actions"><button class="button primary" type="submit"><span data-icon="plus"></span>新增學生</button></div>
+    </form>
+    <div id="manage-section" hidden>
+      <div class="manage-heading"><h3>目前名單</h3><span id="manage-count"></span></div>
+      <ul id="manage-rows"></ul>
+    </div>
+  </dialog>
+
+  <dialog id="remove-dialog" aria-labelledby="remove-title">
+    <div class="dialog-header"><h2 id="remove-title">移除學生</h2></div>
+    <p id="remove-text"></p>
+    <p id="remove-error" class="form-error" role="alert" hidden></p>
+    <div class="form-actions">
+      <button id="cancel-remove" class="button secondary">取消</button>
+      <button id="confirm-remove" class="button danger">移除學生</button>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+  <noscript>請啟用 JavaScript 以使用班級點名簿。</noscript>
+</body>
+</html>
