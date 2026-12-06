@@ -28,6 +28,7 @@ const byId = id => document.getElementById(id);
 document.querySelectorAll('[data-icon]').forEach(node => { node.innerHTML = icon(node.dataset.icon); });
 const labels = { present: '出席', late: '遲到', leave: '請假', unknown: '未知' };
 const leaveTypes = ['病', '事', '公', '喪'];
+const leaveChoices = [['', '選擇假別'], ...leaveTypes.map(type => [type, type + '假'])];
 const dateFormat = new Intl.DateTimeFormat('zh-TW', {
   timeZone: 'Asia/Taipei', year: 'numeric', month: 'numeric', day: 'numeric', weekday: 'long',
 });
@@ -35,11 +36,15 @@ const dateFormat = new Intl.DateTimeFormat('zh-TW', {
 const state = {
   user: null, students: [], attendance: {}, roster: null, date: '', today: '',
   filter: 'all', search: '', studentsReady: false, dayReady: false,
-  loadError: false, dayError: false, pending: new Map(), markingAllDate: null,
+  loadError: false, dayError: false, pending: new Map(), bulkDate: null, bulkUndo: null,
 };
 const rosterDialog = byId('student-dialog');
 const removeDialog = byId('remove-dialog');
 const studentForm = byId('student-form');
+const bulkDialog = byId('bulk-dialog');
+const leaveDialog = byId('leave-dialog');
+const leaveForm = byId('leave-form');
+const requiredLeaveType = byId('required-leave-type');
 let storage;
 let stopStudents;
 let stopDay;
@@ -47,6 +52,7 @@ let dayRequest = 0;
 let toastTimer;
 let selectedStudent;
 let rosterTrigger;
+let leaveDraft;
 
 function toast(message) {
   const target = byId('toast');
@@ -74,6 +80,8 @@ function refreshDate() {
 }
 
 function selectDate(date) {
+  bulkDialog.close();
+  leaveDialog.close();
   state.date = date;
   byId('attendance-date').value = date;
   state.filter = 'all';
@@ -128,7 +136,8 @@ function setUser(user) {
   state.loadError = false;
   state.dayError = false;
   state.pending.clear();
-  state.markingAllDate = null;
+  state.bulkDate = null;
+  state.bulkUndo = null;
   state.filter = 'all';
   state.search = '';
   byId('search').value = '';
@@ -142,6 +151,8 @@ function setUser(user) {
   if (!user) {
     rosterDialog.close();
     removeDialog.close();
+    bulkDialog.close();
+    leaveDialog.close();
     return;
   }
 
@@ -183,7 +194,7 @@ function currentRecord(id) {
 
 function attendanceDisabled(id) {
   return state.date !== state.today || state.loadError || state.dayError ||
-    state.markingAllDate === state.date || state.pending.has(state.date + '/' + id);
+    state.bulkDate === state.date || state.pending.has(state.date + '/' + id);
 }
 
 function initializeControls() {
@@ -209,7 +220,11 @@ function makeSelect(kind, student, record, choices) {
   select.dataset.student = student.id;
   select.setAttribute('aria-label', student.name + (kind === 'status' ? '的出席狀態' : '的假別'));
   select.disabled = attendanceDisabled(student.id);
-  for (const [value, label] of choices) select.add(new Option(label, value));
+  for (const [value, label] of choices) {
+    const option = new Option(label, value);
+    option.disabled = value === '';
+    select.add(option);
+  }
   select.value = record[kind];
   wrapper.append(select);
   wrapper.insertAdjacentHTML('beforeend', '<span data-icon>' + icon('chevron') + '</span>');
@@ -245,9 +260,7 @@ function studentRow(student) {
 
   status.append(makeSelect('status', student, record, Object.entries(labels)));
   if (record.status === 'leave') {
-    leave.append(makeSelect('leaveType', student, record, [
-      ['', '選擇假別'], ...leaveTypes.map(type => [type, type + '假']),
-    ]));
+    leave.append(makeSelect('leaveType', student, record, leaveChoices));
   } else {
     leave.className = 'dash';
     leave.textContent = '—';
@@ -319,11 +332,14 @@ function render(focusField) {
     byId('count-' + key).textContent = ready ? count : '—';
   }
   byId('class-size').textContent = ready ? students.length + ' 人' : '—';
-  const markingAll = state.markingAllDate === state.date;
-  byId('open-add').disabled = !state.studentsReady || state.loadError || markingAll;
-  byId('roster-nav').disabled = !state.studentsReady || state.loadError || markingAll;
-  byId('mark-all-present').disabled = history || !ready || !students.length || loadError || state.pending.size > 0 || state.markingAllDate !== null;
-  byId('mark-all-label').textContent = markingAll ? '處理中…' : '一鍵出席';
+  const bulkActive = state.bulkDate === state.date;
+  const bulkDisabled = history || !ready || loadError || state.pending.size > 0 || state.bulkDate !== null;
+  byId('open-add').disabled = !state.studentsReady || state.loadError || bulkActive;
+  byId('roster-nav').disabled = !state.studentsReady || state.loadError || bulkActive;
+  byId('mark-all-present').disabled = bulkDisabled || !students.length;
+  byId('mark-all-label').textContent = bulkActive ? '處理中…' : '一鍵出席';
+  byId('undo-mark-all').hidden = history || state.bulkUndo?.date !== state.date;
+  byId('undo-mark-all').disabled = bulkDisabled;
   for (const button of byId('filters').children) {
     button.setAttribute('aria-pressed', String(button.dataset.filter === state.filter));
   }
@@ -347,7 +363,7 @@ function render(focusField) {
   byId('visible-count').textContent = ready ? '顯示 ' + visible.length + ' 位學生，共 ' + students.length + ' 位' : '—';
   if (loadError) byId('save-label').textContent = '讀取發生錯誤';
   else if (history) byId('save-label').textContent = hasRoster ? '歷史紀錄・僅供查詢' : '僅顯示已儲存的紀錄';
-  else if (markingAll || state.pending.size) byId('save-label').textContent = '儲存中…';
+  else if (bulkActive || state.pending.size) byId('save-label').textContent = '儲存中…';
   else byId('save-label').textContent = storage.demo ? '示範資料儲存在此瀏覽器' : ready ? 'Firebase 自動儲存' : '連線中…';
   if (rosterDialog.open && !byId('manage-section').hidden) renderManagement();
 }
@@ -373,7 +389,7 @@ function renderManagement() {
 }
 
 function showRoster(manage, trigger) {
-  if (!state.studentsReady || state.loadError) return;
+  if (!state.studentsReady || state.loadError || needsLeaveType()) return;
   rosterTrigger = trigger;
   const used = new Set(state.students.map(student => student.seat));
   let seat = 1;
@@ -388,6 +404,49 @@ function showRoster(manage, trigger) {
   studentForm.elements.name.focus();
 }
 
+function requestLeaveType(student, existing) {
+  if (leaveDialog.open) return;
+  leaveDraft = { student, date: state.date, user: state.user };
+  byId('leave-message').textContent = student.name + '，' + student.seat + '號尚未填寫請假假別';
+  byId('cancel-leave').textContent = existing ? '關閉' : '取消請假';
+  leaveForm.reset();
+  setError('leave-error');
+  leaveDialog.showModal();
+  requiredLeaveType.focus();
+}
+
+function needsLeaveType() {
+  if (state.date !== state.today || !state.dayReady) return false;
+  const student = sortedStudents().find(entry => {
+    const record = currentRecord(entry.id);
+    return record.status === 'leave' && !leaveTypes.includes(record.leaveType);
+  });
+  if (!student) return false;
+  requestLeaveType(student, true);
+  return true;
+}
+
+async function saveStudentAttendance(student, record, focusName) {
+  const { date, user } = state;
+  const key = date + '/' + student.id;
+  state.pending.set(key, record);
+  render();
+  try {
+    const saved = await storage.saveAttendance(user.uid, date, student, record, newRosterStudents());
+    if (saved && state.user === user && state.date === date) applyDay(saved);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    if (state.user === user) {
+      state.pending.delete(key);
+      const focusField = document.activeElement === document.body && state.date === date ?
+        { id: student.id, name: focusName } : undefined;
+      render(focusField);
+    }
+  }
+}
+
 async function updateAttendance(event) {
   const field = event.target;
   if (!(field instanceof HTMLSelectElement)) return;
@@ -397,52 +456,121 @@ async function updateAttendance(event) {
   }
   const student = state.students.find(entry => entry.id === field.dataset.student);
   if (!student || !state.user || attendanceDisabled(student.id)) return;
+  const previous = currentRecord(student.id);
+  const value = field.value;
+  field.value = previous[field.name];
+
+  const fixingMissingType = field.name === 'leaveType' && previous.status === 'leave' &&
+    !leaveTypes.includes(previous.leaveType) && leaveTypes.includes(value);
+  if (!fixingMissingType && needsLeaveType()) return;
+  if (field.name === 'status' && value === 'leave') {
+    requestLeaveType(student, false);
+    return;
+  }
+  if (field.name === 'leaveType' && !leaveTypes.includes(value)) return;
+  const record = field.name === 'status' ? { status: value, leaveType: '' } :
+    { status: 'leave', leaveType: value };
+  if (!await saveStudentAttendance(student, record, field.name)) toast('點名儲存失敗，請重新選擇。');
+}
+
+for (const [value, label] of leaveChoices) requiredLeaveType.add(new Option(label, value));
+byId('cancel-leave').addEventListener('click', () => leaveDialog.close());
+leaveDialog.addEventListener('cancel', event => {
+  if (leaveForm.querySelector('button[type="submit"]').disabled) event.preventDefault();
+});
+leaveForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (refreshDate()) return;
+  const draft = leaveDraft;
+  const type = requiredLeaveType.value;
+  const button = leaveForm.querySelector('button[type="submit"]');
+  const cancel = byId('cancel-leave');
+  if (!draft || draft.date !== state.date || draft.user !== state.user ||
+      button.disabled || !leaveTypes.includes(type)) return;
+  button.disabled = true;
+  cancel.disabled = true;
+  setError('leave-error');
+  try {
+    const saved = await saveStudentAttendance(draft.student, { status: 'leave', leaveType: type }, 'status');
+    if (!leaveDialog.open || leaveDraft !== draft) return;
+    if (saved) leaveDialog.close();
+    else setError('leave-error', '假別儲存失敗，請再試一次。');
+  } finally {
+    button.disabled = false;
+    cancel.disabled = false;
+  }
+});
+
+function runBulk(overwrite) {
+  if (refreshDate() || byId('mark-all-present').disabled || needsLeaveType()) return;
+  const students = state.students.filter(student => {
+    const { status } = currentRecord(student.id);
+    return status === 'unknown' || (overwrite && (status === 'late' || status === 'leave'));
+  });
+  if (!students.length) {
+    toast('目前沒有需要更新的出席狀態。');
+    return;
+  }
+  const bulkId = crypto.randomUUID();
+  const newStudents = newRosterStudents();
+  return performBulk(byId('mark-all-present'), async (uid, date, user) => {
+    const result = await storage.markAllPresent(uid, date, students, newStudents, { overwrite, bulkId });
+    if (state.user === user && result.changes.length) state.bulkUndo = { date, bulkId, changes: result.changes };
+    return result;
+  }, '已設為出席');
+}
+
+async function performBulk(button, operation, message) {
   const { date, user } = state;
-  const record = { ...currentRecord(student.id), [field.name]: field.value };
-  if (record.status !== 'leave') record.leaveType = '';
-  const key = date + '/' + student.id;
-  state.pending.set(key, record);
+  state.bulkDate = date;
   render();
   try {
-    const saved = await storage.saveAttendance(user.uid, date, student, {
-      status: record.status, leaveType: record.leaveType,
-    }, newRosterStudents());
-    if (saved && state.user === user && state.date === date) applyDay(saved);
+    const result = await operation(user.uid, date, user);
+    if (state.user !== user) return;
+    if (result.day && state.date === date) applyDay(result.day);
+    const details = [message + ' ' + result.changes.length + ' 人'];
+    if (result.skipped) details.push(result.skipped + ' 人因紀錄已變動而略過');
+    if (result.failed.length) details.push(result.failed.length + ' 人儲存失敗');
+    toast(details.join('，') + '。');
   } catch {
-    toast('點名儲存失敗，請重新選擇。');
+    if (state.user === user) toast('批次儲存失敗，請再試一次。');
   } finally {
     if (state.user === user) {
-      state.pending.delete(key);
-      const name = field.name === 'status' && record.status === 'leave' && !record.leaveType ? 'leaveType' : field.name;
-      const focusField = document.activeElement === document.body && state.date === date ? { id: student.id, name } : undefined;
-      render(focusField);
+      state.bulkDate = null;
+      render();
+      if (state.date === date && document.activeElement === document.body) {
+        (button.hidden ? byId('mark-all-present') : button).focus({ preventScroll: true });
+      }
     }
   }
 }
 
-byId('mark-all-present').addEventListener('click', async event => {
-  const button = event.currentTarget;
-  if (refreshDate() || !state.user || button.disabled) return;
-  const { date, user, students } = state;
-  state.markingAllDate = date;
-  render();
-  try {
-    const { day, failedCount } = await storage.markAllPresent(user.uid, date, students, newRosterStudents());
-    if (state.user !== user) return;
-    if (day && state.date === date) applyDay(day);
-    const updated = students.length - failedCount;
-    const dayLabel = state.date === date ? '今日' : date;
-    toast(failedCount ? dayLabel + '已設定 ' + updated + ' 人出席，' + failedCount + ' 人未能儲存。' :
-      dayLabel + '全班 ' + updated + ' 人已設為出席。');
-  } catch {
-    toast('一鍵出席儲存失敗，請再試一次。');
-  } finally {
-    if (state.user === user) {
-      state.markingAllDate = null;
-      render();
-      if (document.activeElement === document.body) button.focus({ preventScroll: true });
-    }
-  }
+byId('mark-all-present').addEventListener('click', () => {
+  if (refreshDate() || byId('mark-all-present').disabled || needsLeaveType()) return;
+  const hasExceptions = state.students.some(student => {
+    const { status } = currentRecord(student.id);
+    return status === 'leave' || status === 'late';
+  });
+  if (hasExceptions) bulkDialog.showModal();
+  else runBulk(false);
+});
+byId('cancel-bulk').addEventListener('click', () => bulkDialog.close());
+for (const [id, overwrite] of [['keep-exceptions', false], ['overwrite-exceptions', true]]) {
+  byId(id).addEventListener('click', () => {
+    if (!bulkDialog.open) return;
+    bulkDialog.close();
+    runBulk(overwrite);
+  });
+}
+byId('undo-mark-all').addEventListener('click', event => {
+  if (refreshDate() || event.currentTarget.disabled || needsLeaveType()) return;
+  const receipt = state.bulkUndo;
+  if (receipt?.date !== state.date) return;
+  performBulk(event.currentTarget, async (uid, date, user) => {
+    const result = await storage.undoMarkAll(uid, date, receipt);
+    if (state.user === user) state.bulkUndo = result.failed.length ? { ...receipt, changes: result.failed } : null;
+    return result;
+  }, '已復原');
 });
 
 initializeControls();
@@ -453,11 +581,15 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) refr
 
 byId('filters').addEventListener('click', event => {
   const button = event.target.closest('button[data-filter]');
-  if (!button) return;
+  if (!button || needsLeaveType()) return;
   state.filter = button.dataset.filter;
   render();
 });
 byId('search').addEventListener('input', event => {
+  if (needsLeaveType()) {
+    event.target.value = state.search;
+    return;
+  }
   state.search = event.target.value;
   render();
 });
@@ -465,7 +597,7 @@ byId('attendance-date').addEventListener('change', event => {
   const input = event.currentTarget;
   const date = input.value;
   refreshDate();
-  if (!date || date > state.today || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+  if (!date || date > state.today || !/^\d{4}-\d{2}-\d{2}$/.test(date) || needsLeaveType()) {
     input.value = state.date;
     return;
   }
@@ -482,6 +614,7 @@ byId('return-today').addEventListener('click', () => {
 });
 byId('student-rows').addEventListener('change', updateAttendance);
 byId('daily-nav').addEventListener('click', () => {
+  if (needsLeaveType()) return;
   returnToday();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 });
@@ -492,6 +625,7 @@ rosterDialog.addEventListener('close', () => rosterTrigger?.focus({ preventScrol
 
 studentForm.addEventListener('submit', async event => {
   event.preventDefault();
+  if (needsLeaveType()) return;
   const name = studentForm.elements.name.value.trim();
   if (!name) {
     setError('student-error', '請輸入學生姓名。');
@@ -546,7 +680,7 @@ byId('cancel-remove').addEventListener('click', () => removeDialog.close());
 byId('confirm-remove').addEventListener('click', async event => {
   const student = selectedStudent;
   const user = state.user;
-  if (!student || !user) return;
+  if (!student || !user || needsLeaveType()) return;
   const button = event.currentTarget;
   button.disabled = true;
   setError('remove-error');

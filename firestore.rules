@@ -32,14 +32,17 @@ service cloud.firestore {
     match /users/{uid}/days/{date}/attendance/{studentId} {
       function validRecord(record) {
         let studentPath = /databases/$(database)/documents/users/$(uid)/students/$(record.seat);
-        return record.keys().hasOnly(['status', 'leaveType', 'seat', 'name'])
+        return record.keys().hasOnly(['status', 'leaveType', 'seat', 'name', 'bulkId'])
           && date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
           && record.seat is string
           && record.seat.matches('^[1-9][0-9]{0,2}$')
           && validName(record.name)
           && record.status in ['present', 'late', 'leave', 'unknown']
-          && (record.leaveType == ''
-            || (record.status == 'leave' && record.leaveType in ['病', '事', '公', '喪']))
+          && (record.status == 'leave'
+            ? record.leaveType in ['病', '事', '公', '喪']
+            : record.leaveType == '')
+          && (!('bulkId' in record) || (record.status == 'present'
+            && record.bulkId is string && record.bulkId.matches('^[0-9a-f-]{36}$')))
           && exists(studentPath)
           && get(studentPath).data.id == studentId
           && get(studentPath).data.name == record.name;

@@ -3,6 +3,39 @@ import { firebaseConfig } from './firebase-config.js';
 const demoKey = 'class-attendance-demo-v1';
 const sdk = 'https://www.gstatic.com/firebasejs/13.4.0/';
 const presentRecord = { status: 'present', leaveType: '' };
+const unknownRecord = { status: 'unknown', leaveType: '' };
+
+function previousAttendance(record) {
+  return record ? { status: record.status, leaveType: record.leaveType } : unknownRecord;
+}
+
+function canMarkPresent(record, overwrite) {
+  return !record || record.status === 'unknown' || (overwrite &&
+    (record.status === 'late' || (record.status === 'leave' && record.leaveType)));
+}
+
+function summarizeChanges(results) {
+  const changes = [];
+  const failed = [];
+  let skipped = 0;
+  for (const { change, value, error } of results) {
+    if (error) failed.push(change);
+    else if (value) changes.push(value);
+    else skipped += 1;
+  }
+  return { changes, failed, skipped };
+}
+
+async function applyChanges(changes, apply) {
+  const results = await Promise.all(changes.map(async change => {
+    try {
+      return { change, value: await apply(change) };
+    } catch {
+      return { change, error: true };
+    }
+  }));
+  return summarizeChanges(results);
+}
 
 function studentDetails(student) {
   return { seat: String(student.seat), name: student.name };
@@ -85,15 +118,33 @@ function openDemo(today) {
       write(data);
       return readDay(data, date);
     },
-    async markAllPresent(uid, date, students, newStudents) {
+    async markAllPresent(uid, date, students, newStudents, { overwrite, bulkId }) {
       const data = read();
       const activeIds = new Set(data.students.map(student => student.id));
-      const attending = students.filter(student => activeIds.has(student.id));
       const attendance = data.days[date] ??= {};
-      for (const student of attending) attendance[student.id] = { ...presentRecord, ...studentDetails(student) };
-      saveRoster(data, date, newStudents);
+      const results = students.map(student => {
+        if (!activeIds.has(student.id)) return { change: student, error: true };
+        const previous = attendance[student.id];
+        if (!canMarkPresent(previous, overwrite)) return { change: student };
+        attendance[student.id] = { ...presentRecord, ...studentDetails(student), bulkId };
+        return { value: { student, previous: previousAttendance(previous) } };
+      });
+      if (results.some(result => result.value)) saveRoster(data, date, newStudents);
       write(data);
-      return { day: readDay(data, date), failedCount: students.length - attending.length };
+      return { day: readDay(data, date), ...summarizeChanges(results) };
+    },
+    async undoMarkAll(uid, date, { bulkId, changes }) {
+      const data = read();
+      const attendance = data.days[date] ?? {};
+      const activeIds = new Set(data.students.map(student => student.id));
+      const results = changes.map(change => {
+        const { student, previous } = change;
+        if (attendance[student.id]?.bulkId !== bulkId || !activeIds.has(student.id)) return { change };
+        attendance[student.id] = { ...previous, ...studentDetails(student) };
+        return { value: change };
+      });
+      write(data);
+      return { day: readDay(data, date), ...summarizeChanges(results) };
     },
   };
 }
@@ -167,15 +218,31 @@ export async function openStorage(today) {
       });
     },
     saveAttendance,
-    async markAllPresent(uid, date, students, newStudents) {
+    async markAllPresent(uid, date, students, newStudents, { overwrite, bulkId }) {
       if (newStudents.length) {
         await setDoc(dayRef(uid, date), { students: rosterById(newStudents) }, { merge: true });
       }
-      // Each write gets its own allowance for the roster lookup in Firestore rules.
-      const results = await Promise.allSettled(students.map(async student => {
-        await saveAttendance(uid, date, student, presentRecord);
+      // Use a transaction per student to recheck the current status and keep each
+      // roster lookup within the Firestore rules access limits.
+      return applyChanges(students, student => runTransaction(db, async transaction => {
+        const ref = doc(dayRef(uid, date), 'attendance', student.id);
+        const previous = (await transaction.get(ref)).data();
+        if (!canMarkPresent(previous, overwrite)) return null;
+        transaction.set(ref, { ...presentRecord, ...studentDetails(student), bulkId });
+        return { student, previous: previousAttendance(previous) };
       }));
-      return { failedCount: results.filter(result => result.status === 'rejected').length };
+    },
+    async undoMarkAll(uid, date, { bulkId, changes }) {
+      return applyChanges(changes, change => runTransaction(db, async transaction => {
+        const { student, previous } = change;
+        const ref = doc(dayRef(uid, date), 'attendance', student.id);
+        const current = (await transaction.get(ref)).data();
+        if (current?.bulkId !== bulkId) return null;
+        const active = (await transaction.get(studentRef(uid, student.seat))).data();
+        if (active?.id !== student.id) return null;
+        transaction.set(ref, { ...previous, ...studentDetails(student) });
+        return change;
+      }));
     },
   };
 }

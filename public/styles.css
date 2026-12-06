@@ -230,7 +230,9 @@ form label input {
   background: #fcfcfe; padding: 7px 9px; color: #273551; font-weight: 450;
 }
 .form-error { margin-top: 9px; color: #a52135; font-size: .87rem; }
-.form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.form-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+#leave-form { margin-top: 14px; }
+#leave-form select { min-height: 40px; padding: 7px 9px; border: 1px solid #dce2ef; border-radius: 8px; background: var(--paper); color: #273551; }
 .manage-heading { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--line); margin-top: 17px; padding-top: 14px; }
 .manage-heading h3 { font-size: .96rem; }
 .manage-heading span { color: var(--muted); font-size: .85rem; }
@@ -301,5 +303,8 @@ form label input {
   .table-footer { padding-inline: 10px; }
 }
 @media (max-width: 360px) {
+  .navigation { margin-right: 0; }
+  .nav-button { padding-inline: 3px; }
   .nav-button svg { display: none; }
+  .workspace { margin-right: 4px; }
 }

@@ -66,6 +66,7 @@
             <div class="roster-title"><h2 id="roster-title">學生點名</h2><span id="class-size" class="count-chip"></span></div>
             <div class="roster-actions" id="roster-actions">
               <button class="button secondary" id="mark-all-present" disabled><span data-icon="present"></span><span id="mark-all-label">一鍵出席</span></button>
+              <button class="button secondary" id="undo-mark-all" hidden>復原一鍵出席</button>
               <button class="button primary" id="open-add"><span data-icon="plus"></span>新增學生</button>
             </div>
           </div>
@@ -130,6 +131,29 @@
       <button id="cancel-remove" class="button secondary">取消</button>
       <button id="confirm-remove" class="button danger">移除學生</button>
     </div>
+  </dialog>
+
+  <dialog id="bulk-dialog" aria-labelledby="bulk-title" aria-describedby="bulk-description">
+    <div class="dialog-header"><h2 id="bulk-title">確認一鍵出席</h2></div>
+    <p id="bulk-description">目前已有請假或遲到紀錄，是否確定覆蓋？</p>
+    <div class="form-actions">
+      <button id="cancel-bulk" class="button secondary" autofocus>取消</button>
+      <button id="keep-exceptions" class="button primary">只更新未知</button>
+      <button id="overwrite-exceptions" class="button danger">確定覆蓋</button>
+    </div>
+  </dialog>
+
+  <dialog id="leave-dialog" aria-labelledby="leave-title" aria-describedby="leave-message">
+    <div class="dialog-header"><h2 id="leave-title">填寫請假假別</h2></div>
+    <p id="leave-message"></p>
+    <form id="leave-form">
+      <label>假別<select id="required-leave-type" name="leaveType" required></select></label>
+      <p id="leave-error" class="form-error" role="alert" hidden></p>
+      <div class="form-actions">
+        <button id="cancel-leave" type="button" class="button secondary">取消請假</button>
+        <button type="submit" class="button primary">儲存假別</button>
+      </div>
+    </form>
   </dialog>
 
   <div id="toast" class="toast" role="status" hidden></div>
