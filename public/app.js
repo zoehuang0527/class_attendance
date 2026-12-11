@@ -146,7 +146,8 @@ function setUser(user) {
   byId('sign-out').hidden = storage.demo || !user;
   byId('daily-nav').disabled = !user;
   byId('roster-nav').disabled = !user;
-  byId('storage-mode').textContent = storage.demo ? '示範模式' : user ? 'Firebase 模式' : '教師登入';
+  byId('storage-mode').textContent = storage.demo ? '示範模式' : '班級權限中心';
+  byId('open-add').hidden = !storage.demo;
 
   if (!user) {
     rosterDialog.close();
@@ -358,7 +359,8 @@ function render(focusField) {
   let emptyMessage = '沒有符合條件的學生。';
   if (loadError) emptyMessage = '無法載入學生點名資料。';
   else if (!ready) emptyMessage = '載入中…';
-  else if (!students.length) emptyMessage = history ? '這一天沒有點名紀錄。' : '名單目前是空的。請從「新增學生」開始。';
+  else if (!students.length) emptyMessage = history ? '這一天沒有點名紀錄。' :
+    storage.demo ? '名單目前是空的。請從「新增學生」開始。' : '名單目前是空的。請到班級權限中心的「學生名冊」登錄學生。';
   empty.textContent = emptyMessage;
   byId('visible-count').textContent = ready ? '顯示 ' + visible.length + ' 位學生，共 ' + students.length + ' 位' : '—';
   if (loadError) byId('save-label').textContent = '讀取發生錯誤';
@@ -390,6 +392,10 @@ function renderManagement() {
 
 function showRoster(manage, trigger) {
   if (!state.studentsReady || state.loadError || needsLeaveType()) return;
+  if (!storage.demo) {
+    location.assign('/#student-roster');
+    return;
+  }
   rosterTrigger = trigger;
   const used = new Set(state.students.map(student => student.seat));
   let seat = 1;
@@ -625,7 +631,7 @@ rosterDialog.addEventListener('close', () => rosterTrigger?.focus({ preventScrol
 
 studentForm.addEventListener('submit', async event => {
   event.preventDefault();
-  if (needsLeaveType()) return;
+  if (!storage.demo || needsLeaveType()) return;
   const name = studentForm.elements.name.value.trim();
   if (!name) {
     setError('student-error', '請輸入學生姓名。');
@@ -680,7 +686,7 @@ byId('cancel-remove').addEventListener('click', () => removeDialog.close());
 byId('confirm-remove').addEventListener('click', async event => {
   const student = selectedStudent;
   const user = state.user;
-  if (!student || !user || needsLeaveType()) return;
+  if (!storage.demo || !student || !user || needsLeaveType()) return;
   const button = event.currentTarget;
   button.disabled = true;
   setError('remove-error');
@@ -698,21 +704,6 @@ byId('confirm-remove').addEventListener('click', async event => {
   }
 });
 
-byId('login-form').addEventListener('submit', async event => {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const button = form.querySelector('button');
-  button.disabled = true;
-  setError('login-error');
-  try {
-    await storage.signIn(form.elements.email.value.trim(), form.elements.password.value);
-    form.reset();
-  } catch {
-    setError('login-error', '登入失敗，請確認帳號、密碼及網路連線。');
-  } finally {
-    button.disabled = false;
-  }
-});
 byId('sign-out').addEventListener('click', async () => {
   try {
     await storage.signOut();

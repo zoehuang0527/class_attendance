@@ -162,7 +162,7 @@ export async function openStorage(today) {
   const db = dbApi.getFirestore(app);
   const { collection, doc, onSnapshot, runTransaction, setDoc, writeBatch } = dbApi;
 
-  const studentRef = (uid, seat) => doc(db, 'users', uid, 'students', String(seat));
+  const studentRef = id => doc(db, 'students', id);
   const dayRef = (uid, date) => doc(db, 'users', uid, 'days', date);
 
   function saveAttendance(uid, date, student, record, newStudents = []) {
@@ -179,11 +179,13 @@ export async function openStorage(today) {
   return {
     demo: false,
     watchUser(callback, onError) { return authApi.onAuthStateChanged(auth, callback, onError); },
-    signIn(email, password) { return authApi.signInWithEmailAndPassword(auth, email, password); },
     signOut() { return authApi.signOut(auth); },
     watchStudents(uid, callback, onError) {
-      return onSnapshot(collection(db, 'users', uid, 'students'), snapshot => {
-        callback(snapshot.docs.map(entry => entry.data()));
+      return onSnapshot(collection(db, 'students'), snapshot => {
+        callback(snapshot.docs.flatMap(entry => {
+          const { name, seat } = entry.data();
+          return name ? [{ id: entry.id, name, seat: Number(seat) }] : [];
+        }));
       }, onError);
     },
     watchDay(uid, date, callback, onError) {
@@ -202,20 +204,6 @@ export async function openStorage(today) {
         publish();
       }, onError);
       return () => { stopRoster(); stopAttendance(); };
-    },
-    async addStudent(uid, student) {
-      const ref = studentRef(uid, student.seat);
-      await runTransaction(db, async transaction => {
-        if ((await transaction.get(ref)).exists()) throw new Error('seat-used');
-        transaction.set(ref, student);
-      });
-    },
-    async removeStudent(uid, student) {
-      const ref = studentRef(uid, student.seat);
-      await runTransaction(db, async transaction => {
-        const current = await transaction.get(ref);
-        if (current.exists() && current.data().id === student.id) transaction.delete(ref);
-      });
     },
     saveAttendance,
     async markAllPresent(uid, date, students, newStudents, { overwrite, bulkId }) {
@@ -238,9 +226,9 @@ export async function openStorage(today) {
         const ref = doc(dayRef(uid, date), 'attendance', student.id);
         const current = (await transaction.get(ref)).data();
         if (current?.bulkId !== bulkId) return null;
-        const active = (await transaction.get(studentRef(uid, student.seat))).data();
-        if (active?.id !== student.id) return null;
-        transaction.set(ref, { ...previous, ...studentDetails(student) });
+        const active = (await transaction.get(studentRef(student.id))).data();
+        if (!active?.name) return null;
+        transaction.set(ref, { ...previous, ...studentDetails(active) });
         return change;
       }));
     },

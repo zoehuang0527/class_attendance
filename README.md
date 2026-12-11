@@ -16,18 +16,12 @@
 python3 -m http.server 8080 --directory public
 ```
 
-本機會沿用 `public/firebase-config.js` 指定的 Firebase 專案。若要使用示範模式，可在本機暫時將檔案中的設定設為 `null`，再載入 30 位示範學生。示範操作只儲存在目前的瀏覽器。
+本機預設載入 30 位示範學生。示範操作只儲存在目前的瀏覽器。
 
-## Firebase 網站與部署
+## 正式入口與發布
 
-本站連接獨立專案 `class-attendance-zoe-20261205`。首次使用前，請在 [Firebase Authentication 的使用者頁籤](https://console.firebase.google.com/project/class-attendance-zoe-20261205/authentication/users) 建立教師帳號，再用該帳號登入 [班級點名簿](https://class-attendance-zoe-20261205.web.app)。[Firebase 電子郵件與密碼登入](https://firebase.google.com/docs/auth/web/password-auth)
+從 [班級權限中心的出缺席入口](https://class-accounts-zoe-20261206.web.app/?platform=attendance) 使用 Google 登入。管理員可進入教師點名工具，學生名單由中心的「學生名冊」維護。已核准的家長與學生在功能開放時，只能看到管理員已發布、且對應自己綁定學生的紀錄。
 
-要重新部署，請安裝 Firebase CLI 並登入。部署指令會套用電子郵件與密碼登入設定、Cloud Firestore 規則和網站檔案。[Firebase Hosting 快速入門](https://firebase.google.com/docs/hosting/quickstart)
+發布點名工具時，在 `class_accounts/scripts/platforms.json` 更新出缺席工具的完整提交 ID，再依權限中心的發布流程部署。中心建置會注入正式 Firebase 設定，登入、權限、共用名冊及 Firestore 規則都由中心管理。本專案的 Hosting 設定用於讓原網址轉至中心。
 
-```sh
-npm install -g firebase-tools
-firebase login
-firebase deploy --only auth,firestore:rules,hosting --project class-attendance-zoe-20261205
-```
-
-Cloud Firestore 名單以教師帳號 UID 隔離，每日點名以日期及學生 ID 儲存。移除學生後，既有點名紀錄仍保留。座號重用時，系統會給新學生新的 ID。
+教師的原始點名依 Google 登入帳號 UID、日期和固定學生 ID 儲存。名冊異動不會改變已保留的歷史學生 ID。舊獨立 Firebase 專案中的資料不會自動匯入。移轉前須先核對學生 ID 和教師帳號，避免座號重用時配對到不同學生。

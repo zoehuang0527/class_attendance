@@ -1,16 +1,13 @@
 {
-  "auth": {
-    "providers": {
-      "emailPassword": true
-    }
-  },
-  "firestore": {
-    "database": "(default)",
-    "location": "asia-east1",
-    "rules": "firestore.rules"
-  },
   "hosting": {
     "public": "public",
-    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"]
+    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+    "redirects": [
+      {
+        "source": "**",
+        "destination": "https://class-accounts-zoe-20261206.web.app/?platform=attendance",
+        "type": 302
+      }
+    ]
   }
 }
